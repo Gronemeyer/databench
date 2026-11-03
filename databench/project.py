@@ -19,8 +19,10 @@ you get from :meth:`Project.run`::
 """
 from __future__ import annotations
 
+import json
+import re
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, Iterable, cast
 
 import pandas as pd
 
@@ -36,6 +38,7 @@ from databench.store import is_archive, read_archive
 from databench.tabler import DataTabler
 
 _DATASET_SUFFIXES = (".npz", ".pkl", ".pickle", ".h5", ".hdf", ".hdf5", ".parquet", ".csv")
+_UNTAGGED = re.compile(r"\d{6}(_\d{6})?")      # run directory names without a tag: YYMMDD[_HHMMSS]
 
 
 _LOADED: dict[tuple[str, int, int], pd.DataFrame] = {}
@@ -214,19 +217,37 @@ class Project:
         from databench.run import Run
         return Run(self, name=name, tag=tag)
 
-    def latest_run_dir(self, name: str, *, tag: str = "") -> Path:
+    def latest_run_dir(self, name: str, *, tag: str = "", newer_than: Iterable[str | Path] = ()) -> Path:
         """Newest existing run directory under ``outputs/<alias>/<name>/``.
 
-        Matches ``<YYMMDD>[_<tag>]`` directories written by :class:`~databench.run.Run`;
-        with a *tag*, only directories ending in ``_<tag>`` are considered. Directory
-        names sort correctly by date since the run's date stamp is zero-padded.
+        Matches the ``<YYMMDD>`` directories written by :class:`~databench.run.Run`; with a
+        *tag*, only directories ending in ``_<tag>``, so a ``_trial`` run is never taken for
+        the untagged one. Directory names sort correctly by date since the run's date stamp
+        is zero-padded.
+
+        *newer_than* names files the run was computed from, such as the module that defines
+        its measures. If one of them changed after the run finished (after its
+        ``provenance.json`` was written), the run is stale: a ``RuntimeError`` names the
+        file and the script that writes the run.
         """
         script_dir = self.output_root / self.alias / name
-        pattern = f"*_{tag}" if tag else "*"
-        candidates = sorted(p for p in script_dir.glob(pattern) if p.is_dir())
+        if tag:
+            candidates = sorted(p for p in script_dir.glob(f"*_{tag}") if p.is_dir())
+        else:
+            candidates = sorted(p for p in script_dir.glob("*") if p.is_dir() and _UNTAGGED.fullmatch(p.name))
         if not candidates:
-            raise FileNotFoundError(f"No run directories matching {pattern!r} in {script_dir}")
-        return candidates[-1]
+            raise FileNotFoundError(f"No {tag or 'untagged'} run directories in {script_dir}")
+        run = candidates[-1]
+        newer_than = [Path(p) for p in newer_than]
+        if newer_than:
+            finished = run / "provenance.json"
+            if not finished.exists():
+                raise RuntimeError(f"{name}/{run.name} has no provenance.json: the run did not finish; re-run {name}")
+            changed = [p.name for p in newer_than if p.stat().st_mtime > finished.stat().st_mtime]
+            if changed:
+                script = json.loads(finished.read_text()).get("code", {}).get("script") or name
+                raise RuntimeError(f"{name}/{run.name} is older than {', '.join(changed)}; re-run {script}")
+        return run
 
     # ── data ─────────────────────────────────────────────────────────────
 
