@@ -381,6 +381,7 @@ databench/
 ├── config.py                # resolve_dataset, dataset_params, TIME_COLUMNS
 ├── tabler.py                # DataTabler — DataFrame selection/filtering
 ├── types.py                 # Shared type aliases
+├── atlas.py                 # Mesomap atlas without drawing: ROI groups, outlines, parcellation, registration
 ├── analysis/
 │   ├── eta.py               # EtaAnalysis, EtaResult (primary API)
 │   ├── oscillation.py       # OscillationDetector, OscillationResult (primary API)
@@ -397,7 +398,7 @@ databench/
 │   ├── core.py              # Core plotter infrastructure
 │   ├── traces.py            # Trace drawing
 │   ├── oscillation.py       # Oscillation plotters
-│   ├── mesomap.py           # Mesomap spatial overlay plots
+│   ├── mesomap.py           # Mesomap plots (draws databench.atlas; re-exports its names)
 │   ├── overview.py          # Session overview figures
 │   ├── treadmill.py         # Treadmill-specific plots
 │   └── style/

@@ -1,18 +1,12 @@
-"""Mesomap plotters and the functional grouping of mesomap regions.
+"""Mesomap plotters: envelopes, spectrograms, correlation matrices, flatmaps, parcellations and dorsal views.
 
-Region names carry a hemisphere prefix (``L_``/``R_``) and an Allen acronym.
-:data:`REGION_GROUPS` sorts those acronyms into the functional groups a
-mesomap figure labels — visual, somatosensory, motor, auditory, retrosplenial,
-frontal — and :func:`order_by_group` / :func:`group_blocks` turn a set of
-region names into grouped, labelled rows for a heatmap axis.
-:data:`ROI_GROUPS` / :func:`roi_group` are the narrower motor, somatosensory,
-visual and retrosplenial groups that analyses average parcels into.
+The atlas they draw (region groups, atlas tables, registration geometry) lives in :mod:`databench.atlas`, which
+imports no plotting; every name defined there is re-exported here, so ``from databench.plotting.mesomap import
+ROI_GROUPS`` keeps working.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
 from functools import lru_cache
-from pathlib import Path
 from typing import (Callable, Dict, Iterable, List, Mapping, Sequence, TYPE_CHECKING,
                     Tuple)
 import matplotlib.pyplot as plt
@@ -21,107 +15,12 @@ import numpy as np
 if TYPE_CHECKING:
     import pandas as pd
 
+from databench.atlas import (ATLAS_RES_MM, ATLAS_SHAPE_AP, ATLAS_SHAPE_ML, FRAME_SHAPE, GROUP_ORDER,  # noqa: F401
+                             REGION_GROUPS, ROI_GROUPS, DorsalSegmentation, Parcellation, atlas_in_frame,
+                             atlas_table_path, dorsal_orientation, dorsal_segmentation, group_blocks, label_outlines,
+                             load_coords, load_outlines, load_parcellation, order_by_group, orient_dorsal,
+                             orient_points, read_image, region_acronym, region_group, resample_to, roi_group)
 from databench.plotting import style_axes
-
-
-# ── Functional groups ──────────────────────────────────────────────────────
-# Acronyms are listed rather than matched by prefix: "VISC" (visceral) starts
-# with "VIS" but is not a visual area, and "SSp-un" is somatosensory while
-# "SSs" is a separate acronym.  Groups are drawn in this order.
-REGION_GROUPS: Dict[str, Tuple[str, ...]] = {
-    "Vis":   ("VISa", "VISal", "VISam", "VISl", "VISli", "VISp", "VISpl",
-              "VISpm", "VISpor", "VISrl"),
-    "SS":    ("SSp-bfd", "SSp-ll", "SSp-m", "SSp-n", "SSp-tr", "SSp-ul",
-              "SSp-un", "SSs"),
-    "Mo":    ("MOp", "MOs"),
-    "Aud":   ("AUDd", "AUDp", "AUDpo", "AUDv"),
-    "RSP":   ("RSPagl", "RSPd", "RSPv"),
-    "Front": ("FRP", "ACAd", "PL"),
-    "Other": ("TEa", "VISC"),
-}
-GROUP_ORDER: Tuple[str, ...] = tuple(REGION_GROUPS)
-_GROUP_BY_ACRONYM: Dict[str, str] = {
-    acronym: group for group, acronyms in REGION_GROUPS.items()
-    for acronym in acronyms
-}
-
-# Functional ROI groups that analyses average parcels into (hemispheres
-# pooled).  Unlike REGION_GROUPS they do not cover every acronym: auditory,
-# frontal and "Other" areas, and VISli / VISpl / VISpor, belong to no group.
-ROI_GROUPS: Dict[str, Tuple[str, ...]] = {
-    "Motor":          ("MOp", "MOs"),
-    "Somatosensory":  ("SSp-bfd", "SSp-ll", "SSp-m", "SSp-n", "SSp-tr",
-                       "SSp-ul", "SSp-un", "SSs"),
-    "Visual primary": ("VISp",),
-    "Visual higher":  ("VISa", "VISal", "VISam", "VISl", "VISpm", "VISrl"),
-    "Retrosplenial":  ("RSPagl", "RSPd", "RSPv"),
-}
-_ROI_GROUP_BY_ACRONYM: Dict[str, str] = {
-    acronym: group for group, acronyms in ROI_GROUPS.items()
-    for acronym in acronyms
-}
-
-
-def region_acronym(region: str) -> str:
-    """Allen acronym of a mesomap region name, without its hemisphere prefix.
-
-    ``"L_SSp-bfd"`` -> ``"SSp-bfd"``.  Names with no prefix pass through.
-    """
-    prefix, sep, rest = region.partition("_")
-    return rest if sep and prefix in ("L", "R") else region
-
-
-def region_group(region: str) -> str:
-    """Functional group of a mesomap region — a key of :data:`REGION_GROUPS`.
-
-    Acronyms absent from the table are grouped as ``"Other"``.
-    """
-    return _GROUP_BY_ACRONYM.get(region_acronym(region), "Other")
-
-
-def roi_group(region: str) -> str | None:
-    """Functional ROI group of a mesomap region — a key of :data:`ROI_GROUPS` — or None.
-
-    ``"L_SSp-bfd"`` -> ``"Somatosensory"``; ``"R_AUDp"`` -> None.
-    """
-    return _ROI_GROUP_BY_ACRONYM.get(region_acronym(region))
-
-
-def order_by_group(regions: Iterable[str],
-                   rank: Mapping[str, float] | Callable[[str], float] | None = None
-                   ) -> List[str]:
-    """*regions* sorted into :data:`GROUP_ORDER` blocks.
-
-    Within a group, regions are ordered by *rank* — a mapping or callable from
-    region name to a sort key — and by name when *rank* is omitted.
-    """
-    regions = list(regions)
-    if rank is None:
-        within = lambda region: region                      # noqa: E731
-    elif callable(rank):
-        within = rank
-    else:
-        within = lambda region: rank.get(region, 0.0)       # noqa: E731
-    return sorted(regions,
-                  key=lambda region: (GROUP_ORDER.index(region_group(region)),
-                                      within(region)))
-
-
-def group_blocks(regions: Sequence[str]) -> List[Tuple[str, int, int]]:
-    """``(group, first_index, last_index)`` for each run of one group.
-
-    Takes the output of :func:`order_by_group`; the indices are row positions
-    in that sequence, so a heatmap can centre a label on each block and rule a
-    line between them.
-    """
-    blocks: List[Tuple[str, int, int]] = []
-    for index, region in enumerate(regions):
-        group = region_group(region)
-        if blocks and blocks[-1][0] == group:
-            blocks[-1] = (group, blocks[-1][1], index)
-        else:
-            blocks.append((group, index, index))
-    return blocks
 
 
 def plot_stacked_envelopes(t: np.ndarray, envs: Dict[str, np.ndarray], keys: Iterable[str],
@@ -164,61 +63,6 @@ def plot_spectrogram_panel(specs: Dict[str, tuple], keys: Iterable[str], fmax: f
     )
     plt.tight_layout(rect=(0, 0, 1, 0.95))
     return fig
-
-# ════════════════════════════════════════════════════════════════════════════
-#  Atlas tables
-# ════════════════════════════════════════════════════════════════════════════
-# ``analysis_scripts/oscillations/build-mesomap-coords.py`` writes the two tables these
-# loaders read.  They are looked for in $DATABENCH_ATLAS_DIR, then in this
-# package's ``data/`` directory, then in the analysis_scripts checkout, so a
-# checkout works untouched and an installed copy can carry its own.
-
-_ATLAS_FILES = {"outlines": "mesomap_region_outlines.csv",
-                "coords": "mesomap_region_coords.csv"}
-
-
-def _atlas_dirs() -> List[Path]:
-    import os
-    here = Path(__file__).resolve()
-    candidates = [os.environ.get("DATABENCH_ATLAS_DIR"),
-                  here.parent / "data",
-                  here.parents[2] / "analysis_scripts" / "oscillations"]
-    return [Path(d) for d in candidates if d]
-
-
-def atlas_table_path(kind: str) -> Path:
-    """Path of the ``"outlines"`` or ``"coords"`` atlas table.
-
-    Raises :class:`FileNotFoundError` naming every directory searched, so a
-    missing table says how to fix itself.
-    """
-    if kind not in _ATLAS_FILES:
-        raise KeyError(f"kind must be one of {sorted(_ATLAS_FILES)}, got {kind!r}")
-    searched = _atlas_dirs()
-    for directory in searched:
-        candidate = directory / _ATLAS_FILES[kind]
-        if candidate.exists():
-            return candidate
-    raise FileNotFoundError(
-        f"{_ATLAS_FILES[kind]} not found in " +
-        ", ".join(str(d) for d in searched) +
-        ". Build it with analysis_scripts/oscillations/build-mesomap-coords.py, or set "
-        "$DATABENCH_ATLAS_DIR.")
-
-
-@lru_cache(maxsize=4)
-def load_outlines(path: str | None = None) -> "pd.DataFrame":
-    """Region boundary polygons — columns ``region, k, ml_mm, ap_mm``."""
-    import pandas as pd
-    return pd.read_csv(path or atlas_table_path("outlines"))
-
-
-@lru_cache(maxsize=4)
-def load_coords(path: str | None = None) -> "pd.DataFrame":
-    """Region centroids — columns ``region, acronym, hemisphere, ap_mm, ml_mm``."""
-    import pandas as pd
-    return pd.read_csv(path or atlas_table_path("coords"))
-
 
 # ════════════════════════════════════════════════════════════════════════════
 #  Group colours
@@ -431,157 +275,6 @@ def plot_flatmap(ax, face_of: Callable[[str], object] | Mapping[str, object], *,
     return faced
 
 
-# ════════════════════════════════════════════════════════════════════════════
-#  Parcellation in the recording's own frame
-# ════════════════════════════════════════════════════════════════════════════
-
-FRAME_SHAPE: Tuple[int, int] = (512, 512)
-ATLAS_SHAPE_AP = 1320            # CCF dorsal projection at 10 µm
-ATLAS_SHAPE_ML = 1140
-ATLAS_RES_MM = 0.01
-
-
-@dataclass
-class Parcellation:
-    """How one recording's cortical parcellation is drawn in its own frame.
-
-    ``kind`` is ``"mask"`` when the mesomap label image was found on disk —
-    already in frame pixels, and the most faithful source — ``"affine"`` when
-    only the registration affine was available and the atlas outlines had to be
-    warped in, and ``"none"`` when neither was.
-    """
-    kind: str
-    mask: np.ndarray | None = None
-    regions: "pd.DataFrame | None" = None
-    cortex: np.ndarray | None = None
-    frame: np.ndarray | None = None
-    outlines: "pd.DataFrame | None" = None
-    inside: set | None = None
-    shape: Tuple[int, int] = FRAME_SHAPE
-    source: str = ""
-
-    @property
-    def n_regions(self) -> int:
-        if self.kind == "mask":
-            return 0 if self.regions is None else len(self.regions)
-        return 0 if self.inside is None else len(self.inside)
-
-
-def read_image(path: "Path | str | None") -> np.ndarray | None:
-    """Load *path* as an array, or return None when it is not on this machine."""
-    if path is None:
-        return None
-    path = Path(path)
-    if not path.exists():
-        return None
-    if path.suffix.lower() in (".tif", ".tiff"):
-        import tifffile
-        return np.asarray(tifffile.imread(path))
-    from PIL import Image
-    return np.asarray(Image.open(path).convert("L"))
-
-
-def resample_to(image: np.ndarray | None,
-                shape: Tuple[int, int]) -> np.ndarray | None:
-    """*image* on the pixel grid *shape*, by nearest neighbour.
-
-    Panel layers are written by different tools at whatever size each chose;
-    putting them on one grid before drawing is what makes them co-register.
-    """
-    if image is None or tuple(image.shape[:2]) == tuple(shape):
-        return image
-    rows = np.linspace(0, image.shape[0] - 1, shape[0]).round().astype(int)
-    cols = np.linspace(0, image.shape[1] - 1, shape[1]).round().astype(int)
-    return image[np.ix_(rows, cols)]
-
-
-def atlas_in_frame(affine, *, outlines: "pd.DataFrame | None" = None,
-                   frame_shape: Tuple[int, int] = FRAME_SHAPE) -> "pd.DataFrame":
-    """Atlas outlines mapped into frame pixels, with ``xi``/``yi`` columns added.
-
-    Mirrors ``mesomap.mapper.AllenCortexMapper.transform_segmentation``: the CCF
-    dorsal projection is resized to the frame shape and only then warped by the
-    registration affine, so inverting the outline table takes the same two steps
-    in the same order.
-    """
-    table = (load_outlines() if outlines is None else outlines).copy()
-    x = ((table["ml_mm"] / ATLAS_RES_MM + ATLAS_SHAPE_ML / 2.0)
-         * frame_shape[1] / ATLAS_SHAPE_ML)
-    y = (table["ap_mm"] / ATLAS_RES_MM) * frame_shape[0] / ATLAS_SHAPE_AP
-    warped = np.column_stack([x, y, np.ones(len(x))]) @ np.asarray(affine, float).T
-    return table.assign(xi=warped[:, 0], yi=warped[:, 1])
-
-
-def load_parcellation(session, *, mask_dir=None, cortex_dir=None, frame_dir=None,
-                      source: str = "mesomap",
-                      frame_shape: Tuple[int, int] = FRAME_SHAPE) -> Parcellation:
-    """Resolve the best parcellation available for *session*.
-
-    Looks first for the mesomap label image written beside that recording's
-    traces in *mask_dir* (``*_traces.mask.npy`` with its ``.regions.csv``),
-    together with a cortex mask under ``*cortex_dir*/sub-<subject>_<session>/``
-    and a reference frame in *frame_dir*.  Falls back to the label image the
-    dataset carries in its own mesomap metadata (``mask_image`` with
-    ``regions_table``, and ``frame_image`` unless *frame_dir* has a frame), and
-    then to the registration affine stored there.
-
-    Every directory is optional: pass the ones this machine has.
-    """
-    import pandas as pd
-
-    if mask_dir is not None:
-        pattern = f"*sub-{session.subject}_{session.session}_{session.task}_*"
-        masks = sorted(Path(mask_dir).glob(pattern + "traces.mask.npy"))
-        if masks:
-            mask = np.load(masks[0])
-            regions = pd.read_csv(str(masks[0]).replace(".mask.npy", ".regions.csv"))
-            cortex = None
-            if cortex_dir is not None:
-                cortex = read_image(Path(cortex_dir) /
-                                    f"sub-{session.subject}_{session.session}" /
-                                    "cortical_mask.tif")
-                cortex = resample_to(cortex, mask.shape)
-            frame = None
-            if frame_dir is not None:
-                frame = read_image(Path(frame_dir) /
-                                   f"sub-{session.subject}_{session.session}_"
-                                   f"{session.task}_frame.png")
-                frame = resample_to(frame, mask.shape)
-            return Parcellation(kind="mask", mask=mask, regions=regions,
-                                cortex=None if cortex is None else cortex > 0,
-                                frame=frame, shape=tuple(mask.shape),
-                                source=masks[0].name)
-
-    meta = session._row.get((source, "meta"))
-    if isinstance(meta, dict) and meta.get("mask_image") is not None:
-        mask = np.asarray(meta["mask_image"])
-        frame = None
-        if frame_dir is not None:
-            frame = resample_to(read_image(Path(frame_dir) /
-                                           f"sub-{session.subject}_{session.session}_"
-                                           f"{session.task}_frame.png"), mask.shape)
-        if frame is None and meta.get("frame_image") is not None:
-            frame = resample_to(np.asarray(meta["frame_image"]), mask.shape)
-        return Parcellation(kind="mask", mask=mask, regions=meta["regions_table"],
-                            frame=frame, shape=tuple(mask.shape),
-                            source=f"{source}.meta mask_image")
-
-    if isinstance(meta, dict) and "affine_matrix" in meta:
-        frame = None
-        if frame_dir is not None:
-            frame = read_image(Path(frame_dir) /
-                               f"sub-{session.subject}_{session.session}_"
-                               f"{session.task}_frame.png")
-            frame = resample_to(frame, frame_shape)
-        return Parcellation(kind="affine",
-                            outlines=atlas_in_frame(meta["affine_matrix"],
-                                                    frame_shape=frame_shape),
-                            inside=set(meta["regions_table"]["acronym"]),
-                            frame=frame, shape=frame_shape,
-                            source=f"{source}.meta affine")
-    return Parcellation(kind="none", shape=frame_shape)
-
-
 def plot_parcellation(ax, parcellation: Parcellation, *,
                       colors: Mapping[str, str] | None = None,
                       face_of: Callable[[str], object] | None = None,
@@ -670,46 +363,107 @@ def plot_parcellation(ax, parcellation: Parcellation, *,
     return "no parcellation on this machine"
 
 
-# ── Dorsal view of a frame-space label image ────────────────────────────
-
-def orient_dorsal(image: np.ndarray, turns: int, mirror: bool) -> np.ndarray:
-    """*image* rotated by *turns* quarter turns (:func:`numpy.rot90`), then mirrored left-right when *mirror*."""
-    image = np.rot90(image, turns)
-    return np.fliplr(image) if mirror else image
-
-
-def dorsal_orientation(labels: np.ndarray, names: Mapping[int, str]) -> Tuple[int, bool]:
-    """Quarter turns and mirror that show a frame-space label image as a dorsal view.
-
-    Among the eight rotations and mirrors, picks the one that puts the motor
-    areas (``MO*``) furthest above the visual areas (``VIS*``) and the left
-    hemisphere (``L_*``) furthest left of the right one (``R_*``).  *names*
-    maps label values to region names such as ``"L_MOp"``.  Apply the result
-    with :func:`orient_dorsal`.
-    """
-    def centre(image: np.ndarray, prefix: str) -> np.ndarray:
-        ids = [label for label, name in names.items() if name.startswith(prefix) or name[2:].startswith(prefix)]
-        return np.argwhere(np.isin(image, ids)).mean(axis=0)
-
-    def separation(turns: int, mirror: bool) -> float:
-        image = orient_dorsal(labels, turns, mirror)
-        return float(centre(image, "VIS")[0] - centre(image, "MO")[0] + centre(image, "R_")[1] - centre(image, "L_")[1])
-
-    return max(((turns, mirror) for turns in range(4) for mirror in (False, True)), key=lambda pair: separation(*pair))
-
-
-def label_outlines(labels: np.ndarray, *, shape: Tuple[int, int] | None = None) -> List[np.ndarray]:
-    """Boundary polylines of every label > 0 in *labels*, as ``(n, 2)`` arrays of ``(x, y)`` image coordinates.
-
-    With *shape*, coordinates are mapped onto a coarser grid of that shape made
-    of block-averaged pixels: label pixel ``i`` lands at
-    ``(i + 0.5) x shape / labels.shape - 0.5``.  Draw them with
-    :class:`matplotlib.collections.LineCollection`.
-    """
+def _traced(selected: np.ndarray, sigma: float):
+    """Matplotlib path around the True pixels of *selected*, smoothed by a Gaussian of *sigma* pixels; None if empty."""
     from contourpy import contour_generator
+    from matplotlib.path import Path as MplPath
+    from scipy.ndimage import gaussian_filter
 
-    scale = np.ones(2) if shape is None else np.asarray(shape[::-1], float) / np.asarray(labels.shape[::-1], float)
-    lines: List[np.ndarray] = []
-    for label in np.unique(labels[labels > 0]):
-        lines += contour_generator(z=(labels == label).astype(float)).lines(0.5)
-    return [line * scale + (scale / 2 - 0.5) for line in lines]
+    pad = int(np.ceil(4 * sigma)) + 1                       # zero border: every contour closes
+    smooth = gaussian_filter(np.pad(selected.astype(float), pad), sigma, mode="constant")
+    points, codes = contour_generator(z=smooth, fill_type="OuterCode").filled(0.5, np.inf)
+    return MplPath(np.concatenate(points) - pad, np.concatenate(codes)) if points else None
+
+
+def _window_frame(ax, seg: DorsalSegmentation, area: np.ndarray, *, sigma: float, edge_color: str,
+                  line_width: float, percentiles: Tuple[float, float]):
+    """Draw the reference frame inside *area* and *area*'s smoothed edge; return the edge patch."""
+    from matplotlib.patches import PathPatch
+
+    edge = ax.add_patch(PathPatch(_traced(area, sigma), facecolor="none", edgecolor=edge_color,
+                                  lw=line_width, zorder=4))
+    if seg.frame is not None:
+        low, high = np.percentile(seg.frame[area], percentiles)
+        ax.imshow(seg.frame, cmap="gray", vmin=low, vmax=high, interpolation="lanczos", zorder=1).set_clip_path(edge)
+    return edge
+
+
+def plot_mask_view(ax, seg: DorsalSegmentation, *, face_of: Callable[[str], object] | None = None,
+                   fill_alpha: float = 0.4, labels: bool = True, fontsize: float = 4.5, line_color: str = "white",
+                   line_width: float = 0.5, edge_color: str = "0.35", sigma: float = 1.5,
+                   highlight: Iterable[str] = (), highlight_color: str = "black",
+                   percentiles: Tuple[float, float] = (1.0, 99.5)) -> None:
+    """The parcels inside the cortex mask (:attr:`DorsalSegmentation.window`) over the reference frame, as
+    smoothed vector outlines; everything is clipped to the smoothed edge of the parcels' area within the mask.
+
+    Each parcel is its label's pixels smoothed with a Gaussian of *sigma* pixels and traced at half height,
+    filled by *face_of* (region name to colour; default the functional-group palette) at *fill_alpha*.
+    With *labels*, each parcel carries its acronym (hemisphere prefix dropped) at its most interior pixel.
+    Parcels named in *highlight* are outlined in *highlight_color* at three times *line_width*.
+    """
+    import matplotlib.patheffects as path_effects
+    from matplotlib.patches import PathPatch
+    from scipy.ndimage import distance_transform_edt
+
+    palette = group_colors()
+    if face_of is None:
+        face_of = lambda name: palette.get(region_group(name), "0.6")  # noqa: E731
+    window = seg.window & (seg.labels > 0)
+    edge = _window_frame(ax, seg, window, sigma=sigma, edge_color=edge_color, line_width=line_width * 1.5,
+                         percentiles=percentiles)
+    for label, name in seg.names.items():
+        selected = seg.labels == label
+        visible = selected & window
+        path = _traced(selected, sigma)
+        if path is None or not visible.any():
+            continue
+        face = face_of(name)
+        patches = [] if face is None else [PathPatch(path, facecolor=face, alpha=fill_alpha, lw=0, zorder=2)]
+        patches.append(PathPatch(path, facecolor="none", edgecolor=line_color, lw=line_width, zorder=3))
+        if name in highlight:
+            patches.append(PathPatch(path, facecolor="none", edgecolor=highlight_color, lw=line_width * 3, zorder=5))
+        for patch in patches:
+            ax.add_patch(patch).set_clip_path(edge)
+        if labels:
+            depth = distance_transform_edt(np.pad(visible, 1))[1:-1, 1:-1]
+            row, col = np.unravel_index(np.argmax(depth), depth.shape)
+            ax.text(col, row, region_acronym(name), ha="center", va="center", fontsize=fontsize, color="black",
+                    zorder=6, path_effects=[path_effects.withStroke(linewidth=1.2, foreground="white", alpha=0.8)])
+    rows, cols = np.nonzero(window)
+    ax.set_xlim(cols.min() - 4, cols.max() + 4)
+    ax.set_ylim(rows.max() + 4, rows.min() - 4)
+    ax.set_aspect("equal")
+    ax.set_axis_off()
+
+
+def plot_atlas_view(ax, seg: DorsalSegmentation, *, face_of: Callable[[str], object] | None = None,
+                    fill_alpha: float = 0.3, line_color: str = "0.55", line_width: float = 0.35,
+                    edge_color: str = "black", field_color: str = "0.35", sigma: float = 1.5,
+                    percentiles: Tuple[float, float] = (1.0, 99.5)) -> None:
+    """The full dorsal atlas with the recording placed on it: the camera field (dashed) and the cortex mask
+    (:attr:`DorsalSegmentation.window`), inside which the reference frame is shown.
+
+    Atlas regions are filled by *face_of* (region name to colour; default the functional-group palette) at
+    *fill_alpha* and outlined in *line_color*. Needs the parcellation's registration affine.
+    """
+    if seg.atlas is None:
+        raise ValueError("plot_atlas_view needs a parcellation with a registration affine")
+    palette = group_colors()
+    if face_of is None:
+        face_of = lambda name: palette.get(region_group(name), "0.6")  # noqa: E731
+    for name, polygon in seg.atlas.groupby("region"):
+        xy = polygon.sort_values("k")[["xi", "yi"]].to_numpy()
+        face = face_of(name)
+        ax.add_patch(plt.Polygon(xy, closed=True, facecolor="none" if face is None else face, alpha=fill_alpha,
+                                 lw=0, zorder=0))
+        ax.add_patch(plt.Polygon(xy, closed=True, facecolor="none", edgecolor=line_color, lw=line_width, zorder=2))
+    _window_frame(ax, seg, seg.window, sigma=sigma, edge_color=edge_color, line_width=line_width * 3,
+                  percentiles=percentiles)
+    ax.add_patch(plt.Polygon(seg.field, closed=True, fill=False, edgecolor=field_color, lw=line_width * 2,
+                             ls=(0, (3, 2)), zorder=5))
+    xy = np.vstack([seg.atlas[["xi", "yi"]].to_numpy(), seg.field])
+    pad = 0.02 * np.ptp(xy, axis=0).max()
+    ax.set_xlim(xy[:, 0].min() - pad, xy[:, 0].max() + pad)
+    ax.set_ylim(xy[:, 1].max() + pad, xy[:, 1].min() - pad)
+    ax.set_aspect("equal")
+    ax.set_axis_off()

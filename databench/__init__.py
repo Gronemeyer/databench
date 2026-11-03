@@ -18,7 +18,15 @@ _setup_logging()
 
 from databench.project import Project
 from databench.config import resolve_dataset, dataset_params
-from databench.plotting import set_theme
+
+
+def __getattr__(name):
+    """``databench.set_theme`` without loading matplotlib until it is asked for."""
+    if name == "set_theme":
+        from databench.plotting import set_theme
+        return set_theme
+    raise AttributeError(f"module 'databench' has no attribute {name!r}")
+
 
 __all__ = [
     "Project",
