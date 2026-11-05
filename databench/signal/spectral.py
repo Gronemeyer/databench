@@ -220,9 +220,10 @@ def band_coupling(
     ``power`` is the PSD summed over the band times the bin width.
     ``coherence`` is ``|Σ cross|² / (Σ power · Σ reference_power)`` over the
     band bins.  ``lag_s`` is the phase of ``Σ cross`` divided by 2π times the
-    band's centre frequency, which is weighted by ``|cross|``.  It is
-    positive when the row lags the reference, using the sign convention of
-    :func:`epoch_cross_spectra`.  Each value is a 1-D array with one entry
+    band's centre frequency, which is weighted by ``|cross|``.  ``phase_rad``
+    is that phase itself (minus the angle of ``Σ cross``, in (−π, π]).  Both
+    are positive when the row lags the reference, using the sign convention
+    of :func:`epoch_cross_spectra`.  Each value is a 1-D array with one entry
     per row.
     """
     freqs = np.asarray(freqs, dtype=float)
@@ -235,8 +236,9 @@ def band_coupling(
     with np.errstate(invalid="ignore", divide="ignore"):
         centre_hz = (weight * freqs[in_band]).sum(axis=1) / weight.sum(axis=1)
         coherence = np.abs(band_cross) ** 2 / (band_power * np.asarray(reference_power)[in_band].sum())
-        lag_s = -np.angle(band_cross) / (2 * np.pi * centre_hz)
-    return {"power": band_power * step, "coherence": coherence, "lag_s": lag_s}
+        phase_rad = -np.angle(band_cross)
+        lag_s = phase_rad / (2 * np.pi * centre_hz)
+    return {"power": band_power * step, "coherence": coherence, "lag_s": lag_s, "phase_rad": phase_rad}
 
 
 def aperiodic_fit(

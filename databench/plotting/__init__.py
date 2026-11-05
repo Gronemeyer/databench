@@ -293,14 +293,16 @@ def plot_grouped_boxes(
     width: float = 0.75,
     box_alpha: float = 0.35,
     point_size: float = 5.0,
+    point_style: dict | None = None,
     seed: int = 0,
 ) -> plt.Axes:
     """Side-by-side box-and-whisker plots per *group_col* value within each *x* category.
 
     Each group's boxes take its colour from *group_colors* (fill at *box_alpha*,
     edges and median solid), with whiskers at 1.5 IQR and no outlier markers.
-    Every row of *table* is drawn as a point, jittered within its box.  The
-    groups share *width* of each category slot.
+    Every row of *table* is drawn as a point, jittered within its box: filled in
+    the group's colour, or with *point_style* (``Axes.plot`` keywords, e.g. an
+    open black circle) when given.  The groups share *width* of each category slot.
     """
     theme = get_theme()
     groups = list(group_order or sorted(table[group_col].dropna().unique()))
@@ -322,8 +324,11 @@ def plot_grouped_boxes(
                    zorder=1)
         for i in present:
             jitter = rng.uniform(-slot * 0.2, slot * 0.2, values[i].size)
-            ax.scatter(positions[i] + jitter, values[i], s=point_size, color=color,
-                       edgecolor=theme.bg, linewidths=0.3, zorder=2)
+            if point_style is not None:
+                ax.plot(positions[i] + jitter, values[i], zorder=2, **point_style)
+            else:
+                ax.scatter(positions[i] + jitter, values[i], s=point_size, color=color,
+                           edgecolor=theme.bg, linewidths=0.3, zorder=2)
     ax.set_xlim(-0.5, len(order) - 0.5)
     ax.set_xticks(np.arange(len(order)))
     ax.set_xticklabels([str(item) for item in order])

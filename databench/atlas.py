@@ -403,6 +403,24 @@ def orient_points(xy: np.ndarray, shape: Tuple[int, int], turns: int, mirror: bo
     return xy
 
 
+def fit_window_circle(points: np.ndarray) -> Tuple[float, float, float]:
+    """Least-squares circle (x0, y0, r) through the convex hull of *points*, an (n, 2) array of x, y, or a 2-D
+    boolean mask (x = column, y = row). The hull drops the midline notch and other inward bends, so the circle
+    follows the outer edge of the imaged area: the cranial window drawn for reference."""
+    from scipy.spatial import ConvexHull
+
+    points = np.asarray(points)
+    if points.dtype == bool:
+        rows, cols = np.nonzero(points)
+        points = np.column_stack([cols, rows])
+    points = np.asarray(points, dtype=float)
+    hull = points[ConvexHull(points).vertices]
+    a = np.column_stack([2 * hull, np.ones(len(hull))])
+    b = (hull ** 2).sum(axis=1)
+    (x0, y0, c), *_ = np.linalg.lstsq(a, b, rcond=None)
+    return float(x0), float(y0), float(np.sqrt(c + x0 ** 2 + y0 ** 2))
+
+
 @dataclass
 class DorsalSegmentation:
     """A recording's cortical segmentation turned to a dorsal view: anterior up, left hemisphere left.
@@ -428,6 +446,11 @@ class DorsalSegmentation:
     def window(self) -> np.ndarray:
         """The cortex mask, or the labelled area when there is none."""
         return self.cortex if self.cortex is not None else self.labels > 0
+
+    @property
+    def window_circle(self) -> Tuple[float, float, float]:
+        """:func:`fit_window_circle` of :attr:`window`, in oriented frame pixels."""
+        return fit_window_circle(self.window)
 
 
 def dorsal_segmentation(parcellation: Parcellation) -> DorsalSegmentation:

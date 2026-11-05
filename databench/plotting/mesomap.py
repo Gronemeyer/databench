@@ -388,11 +388,19 @@ def _window_frame(ax, seg: DorsalSegmentation, area: np.ndarray, *, sigma: float
     return edge
 
 
+def plot_window_circle(ax, circle: Tuple[float, float, float], *, color: str = "black", line_width: float = 0.6,
+                       linestyle=(0, (4, 2)), zorder: int = 6):
+    """Draw a cranial-window circle (x0, y0, r), as from :func:`databench.atlas.fit_window_circle`, unfilled."""
+    x0, y0, r = circle
+    return ax.add_patch(plt.Circle((x0, y0), r, fill=False, edgecolor=color, lw=line_width, ls=linestyle,
+                                   zorder=zorder, clip_on=False))
+
+
 def plot_mask_view(ax, seg: DorsalSegmentation, *, face_of: Callable[[str], object] | None = None,
                    fill_alpha: float = 0.4, labels: bool = True, fontsize: float = 4.5, line_color: str = "white",
                    line_width: float = 0.5, edge_color: str = "0.35", sigma: float = 1.5,
                    highlight: Iterable[str] = (), highlight_color: str = "black",
-                   percentiles: Tuple[float, float] = (1.0, 99.5)) -> None:
+                   percentiles: Tuple[float, float] = (1.0, 99.5), window_circle: bool = True) -> None:
     """The parcels inside the cortex mask (:attr:`DorsalSegmentation.window`) over the reference frame, as
     smoothed vector outlines; everything is clipped to the smoothed edge of the parcels' area within the mask.
 
@@ -400,6 +408,7 @@ def plot_mask_view(ax, seg: DorsalSegmentation, *, face_of: Callable[[str], obje
     filled by *face_of* (region name to colour; default the functional-group palette) at *fill_alpha*.
     With *labels*, each parcel carries its acronym (hemisphere prefix dropped) at its most interior pixel.
     Parcels named in *highlight* are outlined in *highlight_color* at three times *line_width*.
+    With *window_circle*, the cranial window (:attr:`DorsalSegmentation.window_circle`) is drawn dashed.
     """
     import matplotlib.patheffects as path_effects
     from matplotlib.patches import PathPatch
@@ -430,8 +439,14 @@ def plot_mask_view(ax, seg: DorsalSegmentation, *, face_of: Callable[[str], obje
             ax.text(col, row, region_acronym(name), ha="center", va="center", fontsize=fontsize, color="black",
                     zorder=6, path_effects=[path_effects.withStroke(linewidth=1.2, foreground="white", alpha=0.8)])
     rows, cols = np.nonzero(window)
-    ax.set_xlim(cols.min() - 4, cols.max() + 4)
-    ax.set_ylim(rows.max() + 4, rows.min() - 4)
+    low_x, high_x, low_y, high_y = cols.min() - 4, cols.max() + 4, rows.min() - 4, rows.max() + 4
+    if window_circle:
+        x0, y0, r = seg.window_circle
+        plot_window_circle(ax, (x0, y0, r), color=edge_color, line_width=line_width * 1.5)
+        low_x, high_x = min(low_x, x0 - r - 4), max(high_x, x0 + r + 4)
+        low_y, high_y = min(low_y, y0 - r - 4), max(high_y, y0 + r + 4)
+    ax.set_xlim(low_x, high_x)
+    ax.set_ylim(high_y, low_y)
     ax.set_aspect("equal")
     ax.set_axis_off()
 
@@ -439,12 +454,13 @@ def plot_mask_view(ax, seg: DorsalSegmentation, *, face_of: Callable[[str], obje
 def plot_atlas_view(ax, seg: DorsalSegmentation, *, face_of: Callable[[str], object] | None = None,
                     fill_alpha: float = 0.3, line_color: str = "0.55", line_width: float = 0.35,
                     edge_color: str = "black", field_color: str = "0.35", sigma: float = 1.5,
-                    percentiles: Tuple[float, float] = (1.0, 99.5)) -> None:
+                    percentiles: Tuple[float, float] = (1.0, 99.5), window_circle: bool = True) -> None:
     """The full dorsal atlas with the recording placed on it: the camera field (dashed) and the cortex mask
     (:attr:`DorsalSegmentation.window`), inside which the reference frame is shown.
 
     Atlas regions are filled by *face_of* (region name to colour; default the functional-group palette) at
-    *fill_alpha* and outlined in *line_color*. Needs the parcellation's registration affine.
+    *fill_alpha* and outlined in *line_color*. With *window_circle*, the cranial window
+    (:attr:`DorsalSegmentation.window_circle`) is drawn dashed. Needs the parcellation's registration affine.
     """
     if seg.atlas is None:
         raise ValueError("plot_atlas_view needs a parcellation with a registration affine")
@@ -461,6 +477,8 @@ def plot_atlas_view(ax, seg: DorsalSegmentation, *, face_of: Callable[[str], obj
                   percentiles=percentiles)
     ax.add_patch(plt.Polygon(seg.field, closed=True, fill=False, edgecolor=field_color, lw=line_width * 2,
                              ls=(0, (3, 2)), zorder=5))
+    if window_circle:
+        plot_window_circle(ax, seg.window_circle, color=edge_color, line_width=line_width * 2)
     xy = np.vstack([seg.atlas[["xi", "yi"]].to_numpy(), seg.field])
     pad = 0.02 * np.ptp(xy, axis=0).max()
     ax.set_xlim(xy[:, 0].min() - pad, xy[:, 0].max() + pad)

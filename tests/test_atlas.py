@@ -38,3 +38,31 @@ if __name__ == "__main__":
     for test in (test_no_pyplot, test_old_names_are_the_same_objects, test_groups):
         test()
         print(f"ok  {test.__name__}")
+
+
+def test_fit_window_circle() -> None:
+    import numpy as np
+
+    from databench.atlas import fit_window_circle
+
+    rows, cols = np.mgrid[:200, :240]
+    disk = (cols - 130) ** 2 + (rows - 95) ** 2 <= 80 ** 2
+    disk[:, 128:133] = False                                  # a midline notch: the hull bridges it
+    x0, y0, r = fit_window_circle(disk)
+    assert abs(x0 - 130) < 1 and abs(y0 - 95) < 1 and abs(r - 80) < 1.5
+    angles = np.linspace(0, 2 * np.pi, 50, endpoint=False)
+    points = np.column_stack([10 + 3 * np.cos(angles), -4 + 3 * np.sin(angles)])
+    assert np.allclose(fit_window_circle(points), (10, -4, 3), atol=1e-6)
+
+
+def test_band_coupling_phase() -> None:
+    import numpy as np
+
+    from databench.signal.spectral import band_coupling
+
+    freqs = np.arange(0.25, 8.01, 0.25)
+    power = np.ones((1, freqs.size))
+    cross = np.exp(-1j * 0.5) * np.ones((1, freqs.size))      # row lags the reference by 0.5 rad
+    out = band_coupling(freqs, power, np.ones(freqs.size), cross, (2.0, 4.0))
+    assert np.isclose(out["phase_rad"][0], 0.5)
+    assert np.isclose(out["lag_s"][0], 0.5 / (2 * np.pi * freqs[(freqs >= 2) & (freqs < 4)].mean()))
