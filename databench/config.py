@@ -44,7 +44,18 @@ TIME_COLUMNS: List[tuple[str, str]] = [
 # -- Dataset resolver --------------------------------------------------------
 
 def _find_datasets_toml() -> Path:
-    """Walk up from cwd to find datasets.toml."""
+    """The file named by ``DATABENCH_DATASETS``, else the nearest datasets.toml at or above cwd.
+
+    ``DATABENCH_DATASETS`` lets a project keep the file elsewhere, such as a paper's
+    ``config/dataset.toml`` (set in its Quarto ``_environment`` file); a relative
+    path is read from cwd.
+    """
+    named = os.environ.get("DATABENCH_DATASETS")
+    if named:
+        path = Path(named).expanduser()
+        if not path.is_file():
+            raise FileNotFoundError(f"DATABENCH_DATASETS names {named}, which is not a file (cwd {Path.cwd()})")
+        return path
     cur = Path.cwd()
     for parent in [cur, *cur.parents]:
         candidate = parent / "datasets.toml"
