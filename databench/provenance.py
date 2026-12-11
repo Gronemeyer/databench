@@ -132,9 +132,16 @@ def dataset_sha256(path: Path) -> str:
 
     An ``.npz`` archive is fingerprinted by its member table — each member's
     name, size and CRC-32 (:func:`databench.store.archive_sha256`) — so a
-    run does not read the whole archive; any other file is hashed in full.
+    run does not read the whole archive; a folder of NWB files by each file's
+    sha256; any other file is hashed in full.
     """
     from databench.store import archive_sha256, is_archive
+    path = Path(path)
+    if path.is_dir():                       # a folder of session NWB files
+        h = hashlib.sha256()
+        for nwb in sorted(path.rglob("*.nwb")):
+            h.update(f"{nwb.relative_to(path).as_posix()}:{file_sha256(nwb)}\n".encode())
+        return h.hexdigest()
     return archive_sha256(path) if is_archive(path) else file_sha256(path)
 
 
