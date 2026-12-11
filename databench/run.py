@@ -47,7 +47,9 @@ class Run:
         self.project = project
         self.name = name
         self.tag = tag
-        self.script = _detect_script_name()
+        script = _detect_script_name()
+        # A notebook has no script file: its runs go under the run's name.
+        self.script = name if script == "interactive" and name != "databench" else script
         self.dir = _build_run_dir(project.output_root, project.alias, self.script, tag)
         # Everything lands flat in the dated run directory; the attributes
         # remain as aliases so existing scripts keep working.

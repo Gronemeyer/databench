@@ -1,0 +1,28 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # the version comes from git tags
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      # Until mesokit-schema 1.2.0 is on PyPI: install it from GitHub. Remove this step after the release.
+      - name: Install mesokit-schema 1.2
+        run: pip install "mesokit-schema @ git+https://github.com/Gronemeyer/mesokit-schema@main"
+      - name: Install
+        run: pip install -e ".[test]"
+      - name: Tests
+        run: pytest
+      - name: Workflow notebook
+        run: pytest --nbmake notebooks/
+      - name: API.md matches the docstrings
+        run: mesokit api databench databench.project databench.analysis.alignment databench.plotting.alignment databench.run --check API.md

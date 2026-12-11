@@ -83,6 +83,19 @@ dataset frame directly. Details: `databench/duckdb_export.py`.
 
 ---
 
+## The suite (v1)
+
+databench opens a `datakit build` dataset folder, an `.npz`, an `.nwb` file or a folder of them, and keeps its own simple plot theme for exploration (paper figures use `paperkit.style`). It never imports mesofield, mesomap or datakit.
+
+```bash
+python -m databench.examples.alignment <dataset> --truth-lag 0.25
+```
+
+- Workflow on a small sample: [`notebooks/workflow.ipynb`](notebooks/workflow.ipynb) (CI runs it with `pytest --nbmake notebooks/`).
+- Public API, generated from the docstrings: [`API.md`](API.md).
+- All stages and the version rule: [mesokit-schema, "The suite (v1)"](https://github.com/Gronemeyer/mesokit-schema#the-suite-v1).
+
+
 ## Core Concepts
 
 The API follows a linear pipeline:
