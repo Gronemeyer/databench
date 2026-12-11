@@ -1,6 +1,6 @@
 """Alignment check: how far a cortical signal lags running speed, per session.
 
-    python examples/alignment.py <dataset> [--truth-lag 0.25] [--outputs outputs]
+    python -m databench.examples.alignment <dataset> [--truth-lag 0.25] [--outputs outputs]
 
 <dataset> is a `datakit build` folder, an .npz archive, an .nwb file or a
 folder of them. Writes into outputs/<alias>/alignment/<YYMMDD>/:
