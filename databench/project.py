@@ -34,6 +34,9 @@ from databench.config import (
     dataset_params,
     resolve_dataset,
 )
+from mesokit_schema import DatasetManifest, open_dataset, require_compatible
+from mesokit_schema.datasets import MANIFEST_FILE
+
 from databench.store import is_archive, read_archive
 from databench.tabler import DataTabler
 
@@ -62,17 +65,21 @@ def clear_dataset_cache() -> None:
 
 
 def load_dataset(path: Path, *, cache: bool = True) -> pd.DataFrame:
-    """Load a dataset from disk (.npz archive, .pkl, .h5, .parquet, .csv).
+    """Load a dataset from disk: a dataset folder, .npz, .nwb (or a folder of them), .pkl, .h5, .parquet, .csv.
 
-    An ``.npz`` dataset archive (see :mod:`databench.store`) reads only its
-    index frame here; large cells load when a session asks for them.  With
+    A dataset folder (``datakit build``: ``dataset.npz`` + ``manifest.json``)
+    or ``.npz`` archive (see :mod:`mesokit_schema.archive`) reads only its
+    index frame here; large cells load when a session asks for them.  NWB
+    files are read through :func:`mesokit_schema.open_dataset`.  With
     *cache* the frame is memoised on ``(path, size, mtime)`` for the
     lifetime of the process, so a second :class:`Project` on the same file
     reuses it.
     """
     path = Path(path)
     if not path.exists():
-        raise FileNotFoundError(f"Dataset file not found: {path}")
+        raise FileNotFoundError(
+            f"Dataset not found: {path}. Build one with `datakit build <experiment> --out <dataset>`."
+        )
     stat = path.stat()
     key = (str(path.resolve()), stat.st_size, stat.st_mtime_ns)
     if cache and key in _LOADED:
@@ -84,19 +91,50 @@ def load_dataset(path: Path, *, cache: bool = True) -> pd.DataFrame:
 
 
 def _read_dataset(path: Path) -> pd.DataFrame:
+    if path.is_dir() or path.suffix == ".nwb":
+        return open_dataset(path)
     if is_archive(path):
         return read_archive(path)
     if path.suffix in {".pkl", ".pickle"}:
         return pd.read_pickle(path)
     if path.suffix in {".h5", ".hdf", ".hdf5"}:
-        return cast(pd.DataFrame, pd.read_hdf(path, key="HFSA"))
+        return _read_hdf(path)
     if path.suffix == ".parquet":
         return pd.read_parquet(path)
     if path.suffix == ".csv":
         return pd.read_csv(path)
     raise ValueError(
-        f"Unsupported file format: {path.suffix!r}. Use .npz, .pkl, .h5, .parquet, or .csv."
+        f"Unsupported file format: {path.suffix!r}. Use a dataset folder, .npz, .nwb, .pkl, .h5, .parquet, or .csv."
     )
+
+
+_HDF_KEYS = ("dataset", "HFSA")
+"""HDF5 keys tried in order: ``datakit build --legacy -f h5`` writes ``dataset``; older files used ``HFSA``."""
+
+
+def _read_hdf(path: Path) -> pd.DataFrame:
+    with pd.HDFStore(path, mode="r") as store:
+        keys = [k.lstrip("/") for k in store.keys()]
+    for key in _HDF_KEYS:
+        if key in keys:
+            return cast(pd.DataFrame, pd.read_hdf(path, key=key))
+    raise KeyError(f"{path.name} has no dataset key; looked for {', '.join(_HDF_KEYS)}, found {', '.join(keys) or 'none'}")
+
+
+def dataset_file(path: str | Path) -> Path:
+    """The file a dataset path reads from: ``dataset.npz`` inside a dataset folder, else *path* itself.
+
+    A dataset folder's manifest is checked first: a dataset from another schema
+    major raises :class:`mesokit_schema.IncompatibleVersionError` with the fix.
+    """
+    path = Path(path)
+    manifest = path / MANIFEST_FILE
+    if path.is_dir() and manifest.exists():
+        found = DatasetManifest.read(manifest)
+        require_compatible(found.schema_version, what=f"dataset {path}",
+                           fix="rebuild the dataset with `datakit build`")
+        return path / found.data_file
+    return path
 
 
 # ── Exceptions ───────────────────────────────────────────────────────────
@@ -121,8 +159,10 @@ class Project:
     Parameters
     ----------
     dataset : str or Path
-        A ``datasets.toml`` alias (e.g. ``"hfsa"``) or a path to a dataset
-        file. Aliases resolve via :func:`~databench.config.resolve_dataset`.
+        A path (a ``datakit build`` dataset folder, ``.npz``, ``.nwb`` or a
+        folder of ``.nwb`` files, ``.pkl``, ``.h5``) or a ``datasets.toml``
+        alias (e.g. ``"hfsa"``). Aliases resolve via
+        :func:`~databench.config.resolve_dataset`.
     output_root : str or Path
         Root for run directories (default ``"outputs"``).
     analyst, lab : str
@@ -204,11 +244,12 @@ class Project:
 
     @staticmethod
     def _resolve_path(dataset: str | Path) -> Path:
-        if isinstance(dataset, str) and not (
+        """An existing path as given (a dataset folder becomes its ``dataset.npz``), else a ``datasets.toml`` alias."""
+        if isinstance(dataset, str) and not Path(dataset).exists() and not (
             "/" in dataset or "\\" in dataset or dataset.endswith(_DATASET_SUFFIXES)
         ):
             return resolve_dataset(dataset)
-        return Path(dataset)
+        return dataset_file(dataset)
 
     # ── output ───────────────────────────────────────────────────────────
 

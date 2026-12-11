@@ -11,7 +11,7 @@ requires-python = ">=3.12"
 dependencies = [
     "loguru",
     "matplotlib",
-    "mesokit-schema",
+    "mesokit-schema>=1.2,<2",
     "numpy",
     "pandas",
     "scipy",
@@ -19,6 +19,7 @@ dependencies = [
 
 [project.optional-dependencies]
 duckdb = ["duckdb"]
+test = ["pytest", "nbmake", "tables"]
 
 [project.scripts]
 databench-view = "databench.viewer:main"

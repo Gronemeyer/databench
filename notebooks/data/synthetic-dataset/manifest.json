@@ -1,0 +1,237 @@
+{
+  "schema_version": "1.2.0",
+  "datakit_version": "1.0.0",
+  "built_at": "2026-01-01T12:00:00Z",
+  "upstream_acquisition_hash": null,
+  "data_file": "dataset.npz",
+  "data_content_hash": "e9f4315c49bf1ef7006e180e50e4526097611f8af2c442f87aaed9d26edce2f4",
+  "time_basis": {
+    "clock_source": "derived",
+    "units": "seconds",
+    "epoch_unix_s": null,
+    "known_offset_s": 0.0,
+    "description": "Seconds on each session's timeline, as mesofield's NWB builder set it (t0 = first frame edge)."
+  },
+  "source_versions": [
+    {
+      "tag": "nwb",
+      "version": "1.2.0",
+      "parser_class": "mesokit_schema.nwbmap.read_nwb"
+    }
+  ],
+  "index_levels": [
+    "Subject",
+    "Session",
+    "Task"
+  ],
+  "columns": [
+    [
+      "dataqueue_latency",
+      "data"
+    ],
+    [
+      "dataqueue_latency",
+      "time_elapsed_s"
+    ],
+    [
+      "meso",
+      "external_file"
+    ],
+    [
+      "meso",
+      "time_elapsed_s"
+    ],
+    [
+      "meso_clock_delta",
+      "data"
+    ],
+    [
+      "meso_clock_delta",
+      "time_elapsed_s"
+    ],
+    [
+      "meso_receipt_latency",
+      "data"
+    ],
+    [
+      "meso_receipt_latency",
+      "time_elapsed_s"
+    ],
+    [
+      "mesomap",
+      "L_MOp"
+    ],
+    [
+      "mesomap",
+      "L_VISp"
+    ],
+    [
+      "mesomap",
+      "time_elapsed_s"
+    ],
+    [
+      "nwb",
+      "advisories"
+    ],
+    [
+      "nwb",
+      "file"
+    ],
+    [
+      "nwb",
+      "identifier"
+    ],
+    [
+      "nwb",
+      "provenance"
+    ],
+    [
+      "nwb",
+      "session_start_time"
+    ],
+    [
+      "nwb",
+      "t0_tier"
+    ],
+    [
+      "nwb",
+      "t0_unix_s"
+    ],
+    [
+      "session_config",
+      "DOB"
+    ],
+    [
+      "session_config",
+      "duration"
+    ],
+    [
+      "session_config",
+      "experimenter"
+    ],
+    [
+      "session_config",
+      "genotype"
+    ],
+    [
+      "session_config",
+      "protocol"
+    ],
+    [
+      "session_config",
+      "session"
+    ],
+    [
+      "session_config",
+      "sex"
+    ],
+    [
+      "session_config",
+      "species"
+    ],
+    [
+      "session_config",
+      "start_on_trigger"
+    ],
+    [
+      "session_config",
+      "subject"
+    ],
+    [
+      "session_config",
+      "synth_seed"
+    ],
+    [
+      "session_config",
+      "task"
+    ],
+    [
+      "treadmill",
+      "distance_mm"
+    ],
+    [
+      "treadmill",
+      "speed_mm"
+    ],
+    [
+      "treadmill",
+      "time_elapsed_s"
+    ],
+    [
+      "treadmill_clock_delta",
+      "data"
+    ],
+    [
+      "treadmill_clock_delta",
+      "time_elapsed_s"
+    ],
+    [
+      "ttl_edge_count",
+      "data"
+    ],
+    [
+      "ttl_edge_count",
+      "time_elapsed_s"
+    ],
+    [
+      "ttl_read_duration",
+      "data"
+    ],
+    [
+      "ttl_read_duration",
+      "time_elapsed_s"
+    ],
+    [
+      "ttl_start_trigger",
+      "data"
+    ],
+    [
+      "ttl_start_trigger",
+      "time_elapsed_s"
+    ]
+  ],
+  "extra": {
+    "producer": "datakit",
+    "rows": [
+      "sub-SYN01_ses-01_task-align",
+      "sub-SYN01_ses-02_task-align"
+    ],
+    "inputs": [
+      {
+        "key": "sub-SYN01_ses-01_task-align",
+        "nwb": "data/sub-SYN01/ses-01/sub-SYN01_ses-01_task-align_20260101T120000.nwb",
+        "nwb_sha256": "d512055d14909a66cf4f36b63609ca54799cd62bc8c6454782abd5cfed9fa3fe"
+      },
+      {
+        "key": "sub-SYN01_ses-02_task-align",
+        "nwb": "data/sub-SYN01/ses-02/sub-SYN01_ses-02_task-align_20260101T130000.nwb",
+        "nwb_sha256": "2a6c0ca1db9f64ec00f0afc0292d570bf1f0e1d6763abd6776269c273402a589"
+      }
+    ],
+    "units": {
+      "dataqueue_latency/data": "s",
+      "dataqueue_latency/time_elapsed_s": "s",
+      "meso/time_elapsed_s": "s",
+      "meso_clock_delta/data": "s",
+      "meso_clock_delta/time_elapsed_s": "s",
+      "meso_receipt_latency/data": "s",
+      "meso_receipt_latency/time_elapsed_s": "s",
+      "mesomap/L_MOp": "a.u.",
+      "mesomap/L_VISp": "a.u.",
+      "mesomap/time_elapsed_s": "s",
+      "treadmill/distance_mm": "m (x0.001 from stored values)",
+      "treadmill/speed_mm": "m/s (x0.001 from stored values)",
+      "treadmill/time_elapsed_s": "s",
+      "treadmill_clock_delta/data": "s",
+      "treadmill_clock_delta/time_elapsed_s": "s",
+      "ttl_edge_count/data": "edges",
+      "ttl_edge_count/time_elapsed_s": "s",
+      "ttl_read_duration/data": "s",
+      "ttl_read_duration/time_elapsed_s": "s",
+      "ttl_start_trigger/data": "n/a",
+      "ttl_start_trigger/time_elapsed_s": "s"
+    },
+    "frame_sha256": "448bdefd40d81395dc5003a045b0f59276c6aa2e9a15cd818fa8ebb47b77e4b9",
+    "notes": "2 session NWB file(s) read with mesokit_schema.nwbmap.NWB_MAP; datakit ff147bd"
+  }
+}
