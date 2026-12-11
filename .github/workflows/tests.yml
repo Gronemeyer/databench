@@ -15,9 +15,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      # Until mesokit-schema 1.2.0 is on PyPI: install it from GitHub. Remove this step after the release.
+      # Until mesokit-schema 1.2.0 is on PyPI: install it from GitHub (the head of mesokit-schema PR #1). Remove this step after the release.
       - name: Install mesokit-schema 1.2
-        run: pip install "mesokit-schema @ git+https://github.com/Gronemeyer/mesokit-schema@main"
+        run: pip install "mesokit-schema @ git+https://github.com/Gronemeyer/mesokit-schema@76e360d445910476abab2d1e38540da985d904b7"
       - name: Install
         run: pip install -e ".[test]"
       - name: Tests
